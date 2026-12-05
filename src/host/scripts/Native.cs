@@ -79,6 +79,7 @@ public static class ScSpawnNative
     const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     const uint CREATE_NEW_PROCESS_GROUP = 0x00000200;
     const uint CREATE_EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
+    const uint CREATE_NO_WINDOW = 0x08000000;
     const uint HANDLE_FLAG_INHERIT = 0x1;
     const uint GENERIC_WRITE = 0x40000000;
     const uint OPEN_EXISTING = 3;
@@ -968,7 +969,7 @@ public static class ScSpawnNative
             string currentDirectory = string.IsNullOrEmpty(workingDirectory) ? null : workingDirectory;
             if (withTokenMode)
             {
-                uint withTokenFlags = flags & ~CREATE_EXTENDED_STARTUPINFO_PRESENT;
+                uint withTokenFlags = (flags & ~CREATE_EXTENDED_STARTUPINFO_PRESENT) | CREATE_NO_WINDOW;
                 if (!SetHandleInformation(inputRead, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "mark-stdin-read");
