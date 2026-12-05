@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { stripAnsi } from './ansi';
 import { fetchOutput, postItemProcess, postManagedAction } from './api';
 import { formatBytes, formatClock, formatCpu, formatDateTime, formatProcessStart } from './format';
 import { useItem, useMetric } from './hooks';
@@ -419,7 +420,7 @@ export function DetailDrawer({
                 consoleLines.map((line, index) => (
                   <div key={`${line.seq}-${index}`} className={`console-line console-${line.stream}`}>
                     <span className="console-time">{formatClock(line.at)}</span>
-                    <span className="console-text">{line.text}</span>
+                    <span className="console-text">{stripAnsi(line.text)}</span>
                   </div>
                 ))
               )}
