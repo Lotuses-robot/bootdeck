@@ -428,7 +428,7 @@ export function Wizard({
                 <div className="opt-group">
                   <span className="opt-label">运行身份</span>
                   <div className="seg" role="radiogroup" aria-label="运行身份">
-                    {(['user', 'restricted', 'low', 'elevated'] as const).map((identity) => (
+                    {(['elevated', 'user', 'restricted', 'low'] as const).map((identity) => (
                       <label className={`seg-opt${draft.identity === identity ? ' seg-opt-on' : ''}`} key={identity}>
                         <input type="radio" name="runIdentity" checked={draft.identity === identity} onChange={() => patch({ identity })} />
                         <Glyph name={identityGlyph(identity)} />
