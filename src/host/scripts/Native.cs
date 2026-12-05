@@ -62,11 +62,15 @@ public static class ScSpawnNative
     const uint TOKEN_ADJUST_SESSIONID = 0x0100;
     const int SecurityImpersonation = 2;
     const int TokenPrimary = 1;
+    const int TokenUser = 1;
     const int TokenGroups = 2;
+    const int TokenDefaultDacl = 6;
     const int TokenElevationType = 18;
     const int TokenElevation = 20;
     const int TokenElevationTypeLimited = 3;
     const uint SE_GROUP_USE_FOR_DENY_ONLY = 0x10;
+    const uint GENERIC_ALL = 0x10000000;
+    const int ACL_REVISION = 2;
     const uint DISABLE_MAX_PRIVILEGE = 0x1;
     const int TokenIntegrityLevel = 25;
     const uint SE_GROUP_INTEGRITY = 0x20;
@@ -157,6 +161,22 @@ public static class ScSpawnNative
     {
         public IntPtr Sid;
         public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct TOKEN_DEFAULT_DACL
+    {
+        public IntPtr DefaultDacl;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ACCESS_ALLOWED_ACE
+    {
+        public byte AceType;
+        public byte AceFlags;
+        public ushort AceSize;
+        public uint Mask;
+        public int SidStart;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -275,6 +295,15 @@ public static class ScSpawnNative
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern bool ConvertSidToStringSid(IntPtr sid, out IntPtr text);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern int GetLengthSid(IntPtr sid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool InitializeAcl(IntPtr acl, int length, int revision);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool AddAccessAllowedAce(IntPtr acl, int revision, uint accessMask, IntPtr sid);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool ProcessIdToSessionId(int processId, out int sessionId);
@@ -712,6 +741,68 @@ public static class ScSpawnNative
         }
     }
 
+    static void ApplyRestrictedDefaultDacl(IntPtr token, IntPtr sourceToken)
+    {
+        IntPtr userBuffer = IntPtr.Zero;
+        IntPtr systemSid = IntPtr.Zero;
+        IntPtr administratorsSid = IntPtr.Zero;
+        IntPtr aclMemory = IntPtr.Zero;
+        IntPtr daclMemory = IntPtr.Zero;
+        try
+        {
+            int needed;
+            GetTokenInformation(sourceToken, TokenUser, IntPtr.Zero, 0, out needed);
+            if (needed <= 0)
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: 无法取得令牌用户缓冲区大小");
+            }
+            userBuffer = Marshal.AllocHGlobal(needed);
+            int returned;
+            if (!GetTokenInformation(sourceToken, TokenUser, userBuffer, needed, out returned))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: 无法读取当前用户 SID");
+            }
+            SID_AND_ATTRIBUTES user = (SID_AND_ATTRIBUTES)Marshal.PtrToStructure(userBuffer, typeof(SID_AND_ATTRIBUTES));
+            if (!ConvertStringSidToSid("S-1-5-18", out systemSid))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: 无法解析 SYSTEM SID");
+            }
+            if (!ConvertStringSidToSid("S-1-5-32-544", out administratorsSid))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: 无法解析 Administrators SID");
+            }
+            int aceBytes = Marshal.SizeOf(typeof(ACCESS_ALLOWED_ACE)) - 4;
+            int aclBytes = 8 + aceBytes * 3 + GetLengthSid(user.Sid) + GetLengthSid(systemSid) + GetLengthSid(administratorsSid);
+            aclMemory = Marshal.AllocHGlobal(aclBytes);
+            if (!InitializeAcl(aclMemory, aclBytes, ACL_REVISION))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: InitializeAcl 失败");
+            }
+            if (!AddAccessAllowedAce(aclMemory, ACL_REVISION, GENERIC_ALL, user.Sid)
+                || !AddAccessAllowedAce(aclMemory, ACL_REVISION, GENERIC_ALL, systemSid)
+                || !AddAccessAllowedAce(aclMemory, ACL_REVISION, GENERIC_ALL, administratorsSid))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: AddAccessAllowedAce 失败");
+            }
+            TOKEN_DEFAULT_DACL dacl = new TOKEN_DEFAULT_DACL();
+            dacl.DefaultDacl = aclMemory;
+            daclMemory = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(TOKEN_DEFAULT_DACL)));
+            Marshal.StructureToPtr(dacl, daclMemory, false);
+            if (!SetTokenInformation(token, TokenDefaultDacl, daclMemory, Marshal.SizeOf(typeof(TOKEN_DEFAULT_DACL))))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "default-dacl: 无法设置受限令牌的默认 DACL");
+            }
+        }
+        finally
+        {
+            if (daclMemory != IntPtr.Zero) { Marshal.FreeHGlobal(daclMemory); }
+            if (aclMemory != IntPtr.Zero) { Marshal.FreeHGlobal(aclMemory); }
+            if (administratorsSid != IntPtr.Zero) { LocalFree(administratorsSid); }
+            if (systemSid != IntPtr.Zero) { LocalFree(systemSid); }
+            if (userBuffer != IntPtr.Zero) { Marshal.FreeHGlobal(userBuffer); }
+        }
+    }
+
     public static long[] Spawn(string application, string arguments, string workingDirectory, string environmentBlock, string identity, long job, long stdoutHandle, long stderrHandle)
     {
         IntPtr ownToken = IntPtr.Zero;
@@ -829,6 +920,7 @@ public static class ScSpawnNative
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "create-restricted-token");
                 }
+                ApplyRestrictedDefaultDacl(restrictedToken, ownToken);
                 IntPtr integritySid;
                 if (!ConvertStringSidToSid("S-1-16-" + integrityRid.ToString(System.Globalization.CultureInfo.InvariantCulture), out integritySid))
                 {
