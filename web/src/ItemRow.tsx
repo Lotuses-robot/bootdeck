@@ -301,15 +301,18 @@ export function ItemRow({ store, itemId, commands }: ItemRowProps): React.JSX.El
           <div className="name-main" title={snapshot.definition.command ?? snapshot.definition.label}>
             {snapshot.definition.label}
           </div>
-          {snapshot.family === 'managed' ? (
-            <span className="chip-sm muted template-tag" data-testid="template-tag">
-              <Glyph name={templateGlyph(snapshot.templateKey)} />
-              {templateLabelFor(snapshot.templateKey)}
-            </span>
-          ) : null}
         </div>
         <div className="name-sub" title={snapshot.definition.command ?? snapshot.definition.sourceDetail}>
-          {subLineOf(snapshot)}
+          {snapshot.family === 'managed' ? (
+            <>
+              <span className="chip-sm muted template-tag" data-testid="template-tag">
+                <Glyph name={templateGlyph(snapshot.templateKey)} />
+                {templateLabelFor(snapshot.templateKey)}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <span className="name-sub-text">{subLineOf(snapshot)}</span>
         </div>
       </div>
       <div className="cell-status">

@@ -586,11 +586,11 @@ select {
 .name-line {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 
 .name-main {
+  min-width: 0;
   font-weight: 570;
   white-space: nowrap;
   overflow: hidden;
@@ -602,16 +602,26 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  height: 18px;
+  line-height: 16px;
   font-family: inherit;
   white-space: nowrap;
 }
 
 .name-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: var(--fs-xs);
   color: var(--muted);
-  white-space: nowrap;
+}
+
+.name-sub-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .badge {
